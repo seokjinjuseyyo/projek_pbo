@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta
 from functools import wraps
 from pathlib import Path
+from typing import Callable, ParamSpec, TypeVar
 import csv
 import io
 from flask import Blueprint, render_template, request, redirect, url_for, flash, abort, jsonify, Response, send_file, current_app
@@ -14,9 +15,12 @@ from .clock import today as clock_today
 
 web=Blueprint('web',__name__)
 
+P = ParamSpec('P')
+R = TypeVar('R')
 
-def roles(*allowed):
-    def decorator(fn):
+
+def roles(*allowed) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    def decorator(fn: Callable[P, R]) -> Callable[P, R]:
         @wraps(fn)
         @login_required
         def wrapped(*args,**kwargs):
@@ -196,7 +200,8 @@ def booking():
         patient=current_user.patient if current_user.role==Role.PATIENT else db.get_or_404(Patient,request.form.get('patient_id',type=int))
         return mutate(lambda:AppointmentService.book(patient,request.form),url_for('web.appointments'))
     return render_template('booking.html',appointment=None,doctors=Doctor.query.join(User).filter(User.active.is_(True)).all(),
-        patients=Patient.query.all() if current_user.role==Role.ADMIN else [],today=clock_today())
+        patients=Patient.query.all() if current_user.role==Role.ADMIN else [],today=clock_today(),
+        coverage_types=billing_service.supported_coverage_types())
 
 
 @web.get('/api/slots')
@@ -229,7 +234,8 @@ def appointments():
 def reschedule(aid):
     a=appointment_access(aid)
     if request.method=='POST': return mutate(lambda:AppointmentService.book(a.patient,request.form,a),url_for('web.appointments'))
-    return render_template('booking.html',appointment=a,doctors=Doctor.query.join(User).filter(User.active.is_(True)).all(),patients=[],today=clock_today())
+    return render_template('booking.html',appointment=a,doctors=Doctor.query.join(User).filter(User.active.is_(True)).all(),
+        patients=[],today=clock_today(),coverage_types=billing_service.supported_coverage_types())
 
 
 @web.post('/appointments/<int:aid>/<action>')

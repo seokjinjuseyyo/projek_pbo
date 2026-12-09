@@ -133,6 +133,8 @@ class Appointment(db.Model):
     time=db.Column(db.String(5), nullable=False)
     complaint=db.Column(db.Text, nullable=False)
     notes=db.Column(db.Text, default='')
+    coverage_type=db.Column(db.String(40), nullable=False, default='general')
+    # Compatibilitas untuk bagian lama yang hanya membedakan BPJS dan umum.
     insurance=db.Column(db.Boolean, default=False)
     status=db.Column(db.Enum(AppointmentStatus), default=AppointmentStatus.PENDING, nullable=False)
     # Dilepas saat pembatalan; NULL memungkinkan beberapa riwayat pemesanan pada slot yang sama.

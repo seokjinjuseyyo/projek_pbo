@@ -12,6 +12,11 @@ class PaymentProcessor(ABC):
     kontrak ini.
     """
 
+    # Kebijakan default untuk kategori yang meminta pembayaran mandiri.
+    label = 'Pembayaran'
+    payment_method = None
+    payment_status = 'PAID'
+
     @abstractmethod
     def amounts(self, total):
         """Mengembalikan ``(tanggungan, jumlah yang dibayar pasien)``."""
@@ -23,3 +28,12 @@ class PaymentProcessorResolver(ABC):
     @abstractmethod
     def resolve(self, appointment):
         """Mengembalikan sebuah ``PaymentProcessor`` untuk appointment."""
+
+    def resolve_type(self, coverage_type):
+        raise NotImplementedError('Resolver ini tidak mendukung pendaftaran tipe pembayaran.')
+
+    def register(self, coverage_type, processor_type):
+        raise NotImplementedError('Resolver ini tidak mendukung pendaftaran strategi.')
+
+    def supported_types(self):
+        return {}

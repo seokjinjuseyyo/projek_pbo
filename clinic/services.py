@@ -114,7 +114,9 @@ class AppointmentService:
             AppointmentService.claim_edit(appointment,AppointmentStatus.RESCHEDULED)
         if not any(s['time']==data.get('time') and s['available'] for s in AppointmentService.slots(doctor_id,day,appointment.id if appointment else None)):
             raise ValueError('Slot penuh, sudah lewat, atau di luar jadwal dokter.')
-        insurance=data.get('insurance')=='bpjs'
+        coverage_type=data.get('coverage_type') or ('bpjs' if data.get('insurance')=='bpjs' else 'general')
+        billing_service.processor_for_type(coverage_type)  # Pastikan tipe pembiayaan terdaftar.
+        insurance=coverage_type=='bpjs'
         if insurance and (not patient.bpjs or not patient.bpjs_active):
             raise ValueError('Lengkapi nomor BPJS aktif pada profil terlebih dahulu.')
         a=appointment or Appointment(patient=patient)
@@ -123,6 +125,7 @@ class AppointmentService:
         a.time=data['time']
         a.complaint=required(data,'complaint')
         a.notes=str(data.get('notes',''))[:4000]
+        a.coverage_type=coverage_type
         a.insurance=insurance
         a.slot_key=f'{doctor_id}:{day}:{a.time}'
         a.status=AppointmentStatus.RESCHEDULED if appointment else AppointmentStatus.PENDING
@@ -219,6 +222,18 @@ class BillingService:
         processor=self._processor_resolver.resolve(appointment)
         return processor.amounts(total)
 
+    def processor_for_type(self, coverage_type):
+        return self._processor_resolver.resolve_type(coverage_type)
+
+    def register_processor(self, coverage_type, processor_type):
+        self._processor_resolver.register(coverage_type, processor_type)
+
+    def supported_coverage_types(self):
+        return self._processor_resolver.supported_types()
+
+    def processor_requires_method(self, appointment):
+        return self._processor_resolver.resolve(appointment).payment_method is None
+
     def invoice(self, v):
         if v.invoice: return v.invoice
         items=[InvoiceItem(description='Konsultasi dokter',category='consultation',quantity=1,price=v.doctor.fee)]
@@ -236,12 +251,13 @@ class BillingService:
         inv=v.invoice
         if not inv: raise ValueError('Tagihan belum tersedia.')
         discount=number(data,'discount',0,inv.subtotal,True)
-        method='BPJS' if v.appointment.insurance else required(data,'method',24)
-        if method not in ('BPJS','Tunai','Transfer','QRIS','Debit'): raise ValueError('Metode pembayaran tidak valid.')
-        if not v.appointment.insurance and method=='BPJS': raise ValueError('Kunjungan ini bukan BPJS.')
-        status=PaymentStatus.BPJS_COVERED if v.appointment.insurance else PaymentStatus.PAID
+        processor=self._processor_resolver.resolve(v.appointment)
+        method=processor.payment_method or required(data,'method',24)
+        allowed_methods=(processor.payment_method,) if processor.payment_method else ('Tunai','Transfer','QRIS','Debit')
+        if method not in allowed_methods: raise ValueError('Metode pembayaran tidak valid.')
+        status=PaymentStatus[processor.payment_status]
         inv.discount=discount
-        inv.coverage,inv.payable=self._amounts(v.appointment,inv.subtotal-discount)
+        inv.coverage,inv.payable=processor.amounts(inv.subtotal-discount)
         cash_change=0
         if method=='Tunai':
             # Validasi nominal tunai dan hitung kembalian sebelum transaksi diselesaikan.

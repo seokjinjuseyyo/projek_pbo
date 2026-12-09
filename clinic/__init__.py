@@ -52,9 +52,16 @@ def create_app(config=None):
         return user if user and user.active else None
     from .routes import web
     app.register_blueprint(web)
-    from .services import LABELS
-    app.jinja_env.globals.update(labels=LABELS)
+    from .services import LABELS, billing_service
+    for coverage_type, processor_type in app.config.get('PAYMENT_PROCESSORS', {}).items():
+        billing_service.register_processor(coverage_type, processor_type)
+    app.jinja_env.globals.update(
+        labels=LABELS,
+        payment_types=billing_service.supported_coverage_types,
+        payment_requires_method=billing_service.processor_requires_method,
+    )
     app.jinja_env.filters['rupiah'] = lambda v: 'Rp' + f'{int(v or 0):,}'.replace(',', '.')
+    app.jinja_env.filters['coverage_label'] = lambda value: billing_service.supported_coverage_types().get(value, str(value).replace('_', ' ').title())
     @app.errorhandler(403)
     @app.errorhandler(404)
     @app.errorhandler(400)
@@ -70,6 +77,11 @@ def create_app(config=None):
         return response
     with app.app_context():
         db.create_all()
+        appointment_columns={column['name'] for column in inspect(db.engine).get_columns('appointment')}
+        if 'coverage_type' not in appointment_columns:
+            with db.engine.begin() as connection:
+                connection.execute(text("ALTER TABLE appointment ADD COLUMN coverage_type VARCHAR(40) NOT NULL DEFAULT 'general'"))
+                connection.execute(text("UPDATE appointment SET coverage_type = CASE WHEN insurance = 1 THEN 'bpjs' ELSE 'general' END"))
         if 'sip' not in {column['name'] for column in inspect(db.engine).get_columns('user')}:
             with db.engine.begin() as connection:
                 connection.execute(text('ALTER TABLE "user" ADD COLUMN sip VARCHAR(50)'))
